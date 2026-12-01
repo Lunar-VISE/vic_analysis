@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from vic_analysis.detector_specs import VIC_FILTER_REGIONS, BandName, band_names
+from vic_analysis.detector_specs import BAND_NAMES, VIC_FILTER_REGIONS, BandName
 from vic_analysis.radiance_pipeline.data_model import VICDataset, VICHeader
 from vic_analysis.radiance_pipeline.pipeline_model import L0FileContents, VICL0File
 from vic_analysis.read.cube_format import CubeFormat
@@ -121,13 +121,13 @@ def build_pano_cube(
 ) -> tuple[np.ndarray, np.ndarray]:
     img, _nsteps = stitch_single_band(image_frames, "Filter1")
     pano_cube = np.full(
-        (*img.shape, len(band_names)), dtype=np.float32, fill_value=np.nan
+        (*img.shape, len(BAND_NAMES)), dtype=np.float32, fill_value=np.nan
     )
     pano_cube[:, :, 0] = img  # Filter1 already loaded
-    wvl_array = np.zeros(len(band_names))
+    wvl_array = np.zeros(len(BAND_NAMES))
     wvl_array[0] = VIC_FILTER_REGIONS.region_set["Filter1"].info.band_center_wavelength
 
-    for n, b in enumerate(band_names[1:]):
+    for n, b in enumerate(BAND_NAMES[1:]):
         img, _nsteps = stitch_single_band(image_frames, b)
         starting_column = 0 + (n + 1) * filter_offset
         ending_column = img.shape[1] - starting_column

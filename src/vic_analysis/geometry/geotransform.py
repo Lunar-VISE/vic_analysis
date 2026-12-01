@@ -1,5 +1,5 @@
 # Built-ins
-from typing import Literal
+from typing import Literal, Self
 
 import numpy as np
 from affine import Affine
@@ -7,7 +7,6 @@ from cubio.geotools.models.geotransform_model import GeotransformModel as CubioG
 
 # Dependencies
 from pydantic import BaseModel
-from typing_extensions import Self
 
 from .bounding_box import BoundingBoxModel
 from .point_model import PointModel, convert_cubio_point

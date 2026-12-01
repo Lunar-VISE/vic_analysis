@@ -1,94 +1,93 @@
-from dataclasses import dataclass
-from typing import NamedTuple, Self
+from collections.abc import Iterable
+from copy import copy
+from pathlib import Path
+from typing import Any, NamedTuple, Self
 
 import numpy as np
-import numpy.typing as npt
-from matplotlib.patches import Polygon
+from matplotlib.patches import Polygon as MplPolygon
+from pydantic import BaseModel, ConfigDict, Field
+from shapely import intersection_all, union_all
+from shapely.geometry import Polygon
 
 
 def get_flat_indices(index: tuple[slice, slice], shape: tuple[int, int]) -> np.ndarray:
     return np.ravel_multi_index(np.ogrid[*index], shape).ravel()
 
 
-@dataclass
-class GeometricImage:
-    values: npt.NDArray[np.float32]
-    indices: npt.NDArray[np.int32]
-    height: int
-    width: int
-    pixel_coords: npt.NDArray[np.uint]
-
-    def __len__(self) -> int:
-        return self.values.size
-
-    def __post_init__(self) -> None:
-        self._validate_array_dimensions()
-        self._validate_array_sizes()
-
-    def _validate_array_dimensions(self) -> None:
-        if self.values.ndim != 1:
-            raise ValueError("Pixel values should be a 1D array in C-order.")
-        if self.indices.ndim != 1:
-            raise ValueError("Indices should be a 1D array of integers.")
-        if self.pixel_coords.ndim != 2:
-            raise ValueError("Pixel coordinates should be a 2D array.")
-
-    def _validate_array_sizes(self) -> None:
-        if self.values.size != self.indices.size:
-            raise ValueError("Values and indices must be the same size.")
-        if self.values.size != self.pixel_coords.shape[0]:
-            raise ValueError(
-                "The number of rows in pixel coordinates must be the same as"
-                "the size of pixel values."
-            )
-
-    def to_image(self) -> npt.NDArray[np.float32]:
-        img_array = np.full(self.width * self.height, fill_value=np.nan)
-        img_array[self.indices] = self.values
-        return img_array.reshape(self.height, self.width)
-
-    @classmethod
-    def from_image(
-        cls, image: npt.NDArray, topmost_pixel: int, leftmost_pixel: int
-    ) -> Self:
-        if image.ndim != 2:
-            raise ValueError(f"Invalid Image Size: {image.shape}")
-
-        rows, columns = np.indices(image.shape)
-        pixel_coords = np.column_stack([columns.ravel(), rows.ravel()])
-        pixel_coords[:, 0] += leftmost_pixel
-        pixel_coords[:, 1] += topmost_pixel
-
-        indices = np.arange(image.size, dtype=np.int32)
-
-        return cls(
-            values=image.ravel(),
-            indices=indices,
-            height=image.shape[0],
-            width=image.shape[1],
-            pixel_coords=pixel_coords,
-        )
-
-
 class Bounds(NamedTuple):
-    left: int
-    bottom: int
-    right: int
-    top: int
+    left: float
+    bottom: float
+    right: float
+    top: float
 
     @property
     def center(self) -> tuple[float, float]:
         return ((self.left + self.right) / 2, (self.top + self.bottom) / 2)
 
+    @property
+    def four_corners(self) -> np.ndarray:
+        return np.array(
+            [
+                [self.left, self.top],
+                [self.left, self.bottom],
+                [self.right, self.bottom],
+                [self.right, self.top],
+            ]
+        )
 
-class ExtentPolygon(Polygon):
-    def __init__(self, xy: np.ndarray, **kwargs) -> None:
-        super().__init__(xy, **kwargs)
-        self._validate_xy(xy)
-        self.topleft = xy[0, :]
-        self.bottomleft = xy[1, :]
-        self.bottomright = xy[2, :]
-        self.topright = xy[3, :]
+
+class ExtentPolygon(BaseModel):
+    """
+    `ExtentPolygon`
+    ---
+    `pydantic` model representing the extent of a region as a polygon.
+
+    Parameters
+    ----------
+    xy: list[list[float]]
+        List of lists representing all four corners of the extent. Order is:
+        top left, bottom left, bottom right, top right.
+    mplkwargs: dict[str, Any]
+        Matplotlib keyword arguments that will affect the visuals of the
+        resulting polygon object.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    xy: list[list[float]]
+    mplkwargs: dict[str, Any] = Field(default_factory=dict)
+
+    def __init__(self, xy: np.ndarray, **kwargs: Any) -> None:
+        super().__init__(xy=np.asarray(xy).tolist(), mplkwargs=kwargs)
+        self._validate_xy(np.asarray(self.xy))
+
+    @property
+    def _mplkwargs(self) -> dict[str, Any]:
+        return self.mplkwargs
+
+    @property
+    def spoly(self) -> Polygon:
+        return Polygon(self.xy)
+
+    @property
+    def mpoly(self) -> MplPolygon:
+        return MplPolygon(self.xy, **self._mplkwargs)
+
+    @property
+    def topleft(self) -> np.ndarray:
+        return np.asarray(self.xy[0])
+
+    @property
+    def bottomleft(self) -> np.ndarray:
+        return np.asarray(self.xy[1])
+
+    @property
+    def bottomright(self) -> np.ndarray:
+        return np.asarray(self.xy[2])
+
+    @property
+    def topright(self) -> np.ndarray:
+        return np.asarray(self.xy[3])
 
     @property
     def bounds(self) -> Bounds:
@@ -111,8 +110,8 @@ class ExtentPolygon(Polygon):
 
         top_left, bottom_left, bottom_right, top_right = xy
         if not (
-            (top_left[0] + bottom_left[0]) < (top_right[0] + bottom_right[0])
-            and (top_left[1] + top_right[1]) > (bottom_left[1] + bottom_right[1])
+            (top_left[0] + bottom_left[0]) <= (top_right[0] + bottom_right[0])
+            and (top_left[1] + top_right[1]) >= (bottom_left[1] + bottom_right[1])
         ):
             raise ValueError(
                 "Points must be ordered top left, bottom left, bottom right, top right."
@@ -126,3 +125,52 @@ class ExtentPolygon(Polygon):
             np.all(cross_products > 0) or np.all(cross_products < 0)
         ):
             raise ValueError("Extent points must form a non-degenerate convex polygon.")
+
+    @classmethod
+    def from_bounds(cls, bounds: list[float] | Bounds, **mplkwargs) -> Self:
+        """
+        Builds a square extent from boundaries.
+
+        Parameters
+        ----------
+        extent: list[float] | Bounds
+            List of bounds in this order: left, bottom, right, top. Or `Bounds`
+            object.
+        """
+        if isinstance(bounds, list):
+            bnds = Bounds(
+                left=bounds[0], bottom=bounds[1], right=bounds[2], top=bounds[3]
+            )
+        else:
+            bnds = bounds
+        return cls(bnds.four_corners, **mplkwargs)
+
+    @classmethod
+    def from_json(cls, filepath: Path | str) -> Self:
+        with open(filepath, "r") as f:
+            return cls.model_validate_json(f.read())
+
+    def to_json(self, filepath: Path | str) -> None:
+        with open(Path(filepath).with_suffix(".json"), "w") as f:
+            f.write(self.model_dump_json(indent=2))
+
+
+def extent_union(polygons: Iterable[ExtentPolygon]) -> ExtentPolygon:
+    sample_poly = next(i for i in polygons)
+    combined_polygon = union_all([i.spoly for i in polygons])
+    if not isinstance(combined_polygon, Polygon):
+        raise TypeError(f"Not a polygon: {combined_polygon}")
+    xy = np.asarray(list(combined_polygon.exterior.coords)[:-1])
+    return ExtentPolygon(xy, **sample_poly._mplkwargs)
+
+
+def extent_intersect(polygons: Iterable[ExtentPolygon], **mplkwargs) -> ExtentPolygon:
+    sample_poly = next(i for i in polygons)
+    kwargs = copy(sample_poly._mplkwargs)
+    kwargs |= mplkwargs
+    combined_polygon = intersection_all([i.spoly for i in polygons])
+    if not isinstance(combined_polygon, Polygon):
+        raise TypeError(f"Not a polygon: {combined_polygon}")
+    xy = list(combined_polygon.exterior.coords)[:-1]
+    xy[2], xy[0] = xy[0], xy[2]
+    return ExtentPolygon(np.asarray(xy), **kwargs)

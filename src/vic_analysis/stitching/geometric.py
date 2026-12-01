@@ -26,41 +26,78 @@ Stitches VIC images using a geometric camera model. The pipeline is as follows:
     grid, a spectral cube can be made by stacking individual bands.
 """
 
-import numpy as np
-import numpy.typing as npt
+from pathlib import Path
 
 from vic_analysis.detector_specs import BandName
+from vic_analysis.read.lv_pipeline import read_l0_pipeline_file
+from vic_analysis.read.parse_vic_binary import is_valid_band_name
 from vic_analysis.stitching.detector_model import VIC_DETECTOR
-from vic_analysis.stitching.spatial_utilities import GeometricImage
+from vic_analysis.stitching.vic_model import LVVIC, ProjectionType
+from vic_analysis.stitching.world_grid import WorldGrid
 
 
-def vic_image_to_geometric(
-    image_array: npt.NDArray[np.float32],
-    starting_column: int | None = None,
-    filter_name: BandName | None = None,
-) -> GeometricImage:
-    if all(i is None for i in [starting_column, filter_name]):
-        raise TypeError("One of {starting_column, filter_name} must be supplied.")
+def stitch_band(
+    band_name: BandName,
+    single_band_file: str | Path,
+    output_directory: str | Path,
+    projection_type: ProjectionType = "uniform_distance",
+    interpolate_panorama: bool = False,
+) -> None:
+    """
+    Coordinates stitching of a single band in a .fits file.
 
-    if starting_column is not None:
-        return GeometricImage.from_image(
-            image_array, topmost_pixel=0, leftmost_pixel=starting_column
+    Parameters
+    ----------
+    band_name: BandName
+        Name of band to be stitched. Used to retrieve Detector Region.
+    single_band_file: str | Path
+        Filepath to data.
+    output_directory: str | Path
+        File location to save the resulting grid directory to.
+    """
+    VIC = LVVIC()
+
+    filedata = read_l0_pipeline_file(single_band_file)
+    region = VIC_DETECTOR.get_region(band_name)
+
+    grid = WorldGrid(band_name, output_directory, overwrite=True)
+
+    az_deg = filedata.get_azimuth_angles(115)
+    for n in range(len(filedata)):
+        detector_image = filedata.image.array[:, :, n]
+        azimuth = az_deg[n]
+        VIC.rotate_to(azimuth)
+
+        grid.add_vic_image(VIC, detector_image, region.left, 3, projection_type)
+        print(
+            f"   {n + 1} images of {len(filedata)} ({(n + 1) / len(filedata):.2%}). Stored points: {grid.npoints}",
+            end="\r",
         )
-    elif filter_name is not None:
-        left_pixel = VIC_DETECTOR.get_region(filter_name).left
-        return GeometricImage.from_image(
-            image_array, topmost_pixel=0, leftmost_pixel=left_pixel
-        )
-    else:
-        raise ValueError("This error will not occur.")
+
+    grid.update_grid()
+
+    if interpolate_panorama:
+        grid.interpolate_nans()
+
+    grid.save_panorama_to_fits()
+
+
+def stitch_directory(
+    source_directory: str | Path,
+    output_directory: str | Path,
+    projection_type: ProjectionType = "uniform_distance",
+    interpolate_panorama: bool = False,
+) -> None:
+    """Stitch a directory of single band .fits files."""
+    for file in Path(source_directory).glob("*.fits"):
+        name = file.stem.capitalize()
+        if not is_valid_band_name(name):
+            raise RuntimeError(f"{name} is not a valid band name.")
+        stitch_band(name, file, output_directory, projection_type, interpolate_panorama)
 
 
 if __name__ == "__main__":
-    from vic_analysis.read.lv_pipeline import read_l0_pipeline_file
-
-    data = read_l0_pipeline_file(
-        "D:/panorama_testing/vic_pano2_100626_90degrees/lvise_vic_l0_20261006t191403_v000.fits"
+    stitch_directory(
+        "F:/panorama_testing/vic_pano2_100626_90degrees/single_band_splits/",
+        "F:/panorama_testing/vic_pano2_100626_90degrees/stitched_panoramas/",
     )
-
-    # for n, i in enumerate(data.metadata):
-    #     print(data.image.array[:, :, n].shape, i.band_id, i.image_id)

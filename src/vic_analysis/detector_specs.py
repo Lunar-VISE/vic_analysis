@@ -8,7 +8,7 @@ from pydantic import BaseModel, field_validator
 type BandName = Literal[
     "Filter1", "Filter2", "Filter3", "Filter4", "Filter5", "Filter6", "Filter7"
 ]
-band_names: list[BandName] = [
+BAND_NAMES: list[BandName] = [
     "Filter1",
     "Filter2",
     "Filter3",
@@ -17,6 +17,17 @@ band_names: list[BandName] = [
     "Filter6",
     "Filter7",
 ]
+
+ID_TO_BAND: dict[int, BandName] = {
+    4: "Filter1",
+    5: "Filter2",
+    6: "Filter3",
+    7: "Filter4",
+    8: "Filter5",
+    9: "Filter6",
+    10: "Filter7",
+}
+BAND_TO_ID = {v: k for k, v in ID_TO_BAND.items()}
 
 type OtherRegion = Literal["Dark", "Whole"]
 
@@ -31,6 +42,9 @@ IT_CONVERSION = 1.214e-4
 
 # Number of dark rows at the top of a VIC image
 NUM_DARK_ROWS = 50
+
+# Number of degrees in a single VIC motor step
+DEGREE_PER_STEP = 0.013
 
 
 class DetectorRegionBounds(BaseModel):

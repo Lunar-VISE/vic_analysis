@@ -53,8 +53,20 @@ class ImageData:
             raise ValueError("Array data must be 3-dimensional.")
 
     @property
+    def nrows(self) -> int:
+        return self.array.shape[self.format.row_axis]
+
+    @property
+    def ncols(self) -> int:
+        return self.array.shape[self.format.col_axis]
+
+    @property
     def nbands(self) -> int:
         return self.array.shape[self.format.band_axis]
+
+    @property
+    def shape(self) -> tuple[int, int, int]:
+        return self.array.shape
 
     @property
     def wavelength(self) -> list[float]:

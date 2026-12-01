@@ -99,7 +99,7 @@ def load_LV_pipeline_fits(filepath: FilePath) -> ImageData:
                 end="\r",
             )
             cube[:, :, n] = hdu.data
-        print("\n")
+        print("\033[K", end="")
 
         imgdata = ImageData(cube, CubeFormat.RCB)
         imgdata.wavelength = [i for i in range(len(hdul))]

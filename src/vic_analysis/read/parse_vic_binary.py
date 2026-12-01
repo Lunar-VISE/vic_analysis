@@ -2,29 +2,18 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import ClassVar, Literal, TypeGuard
+from typing import Literal, TypeGuard
+
+from vic_analysis.detector_specs import BAND_NAMES, ID_TO_BAND, BandName
 
 type CameraType = Literal["VNIR", "IR"]
 camera_types: list[CameraType] = ["VNIR", "IR"]
 
 type FileData = dict[BandName, list[FileInfo]]
 
-type BandName = Literal[
-    "Filter1", "Filter2", "Filter3", "Filter4", "Filter5", "Filter6", "Filter7"
-]
-band_names: list[BandName] = [
-    "Filter1",
-    "Filter2",
-    "Filter3",
-    "Filter4",
-    "Filter5",
-    "Filter6",
-    "Filter7",
-]
-
 
 def is_valid_band_name(val: str) -> TypeGuard[BandName]:
-    return val in band_names
+    return val in BAND_NAMES
 
 
 def _is_camera_type(value: str) -> TypeGuard[CameraType]:
@@ -44,19 +33,9 @@ class FileInfo:
     image_size: tuple[int, int]
     filepath: Path
 
-    ID_TO_BAND: ClassVar[dict[int, BandName]] = {
-        4: "Filter1",
-        5: "Filter2",
-        6: "Filter3",
-        7: "Filter4",
-        8: "Filter5",
-        9: "Filter6",
-        10: "Filter7",
-    }
-
     @property
     def vic_band(self) -> BandName:
-        return self.ID_TO_BAND[self.measurement_id]
+        return ID_TO_BAND[self.measurement_id]
 
 
 def parse_file_name(file_path: str | Path) -> FileInfo:

@@ -10,8 +10,10 @@ requires-python = ">=3.13, <3.14"
 dependencies = [
     "alphashape>=1.3.1",
     "astropy>=8.0.1",
+    "bottleneck>=1.6.0",
     "cameratransform>=1.2.1",
     "click>=8.5.0",
+    "click-option-group>=0.5.9",
     "cmap>=0.7.2",
     "cubio>=0.1.3",
     "fiona>=1.10.1",
@@ -23,10 +25,15 @@ dependencies = [
     "pyside6-qtads>=5.0.0.2",
     "scikit-image>=0.26.0",
     "shapely>=2.1.2",
+    "trimesh>=5.1.0",
+    "xarray-regrid>=0.4.2",
+    "zarr>=3.4.0",
 ]
 
 [project.scripts]
 vic-analysis = "vic_analysis.ui.application:run"
+split-l0 = "vic_analysis.cli.split_l0:main"
+stitch = "vic_analysis.cli.stitch:main"
 
 [build-system]
 requires = ["uv_build>=0.12.10,<0.13.0"]

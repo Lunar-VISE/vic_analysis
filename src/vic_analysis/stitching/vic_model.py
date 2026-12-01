@@ -1,14 +1,23 @@
+from typing import Literal, TypeGuard
+
+import matplotlib.pyplot as plt
 import numpy as np
+import trimesh as tri
 from cameratransform import SpatialOrientation
 from cameratransform.camera import Camera, RectilinearProjection
-from scipy.interpolate import LinearNDInterpolator
+from matplotlib.axes import Axes
 
-from src.vic_analysis.stitching.detector_model import (
-    VIC_WHOLE_FRAME,
-)
+from vic_analysis.stitching.cylinder_intersection import intersect_rays_with_cylinder
 
 from .detector_model import DetectorRegion
-from .spatial_utilities import ExtentPolygon, GeometricImage
+from .geometric_image import GeometricImage
+from .spatial_utilities import ExtentPolygon
+
+type ProjectionType = Literal["cylinder", "uniform_distance", "flat_plane"]
+
+
+def is_valid_projection(value: str) -> TypeGuard[ProjectionType]:
+    return value in ["cylinder", "uniform_distance", "flat_plane"]
 
 
 class LVVIC(Camera):
@@ -29,6 +38,11 @@ class LVVIC(Camera):
         The height of the camera sensor in meters.
     sensor_width_m: float
         The width of the camera sensor in meters.
+
+    Camera Geometry
+    ---------------
+    Y-axis points to the scene, X axis is the direction of rotation and Z axis
+    is directly upward. (0, 0, 0) occurs in the center of the VIC assembly.
     """
 
     focal_length_m: float = 12.65e-3  # m
@@ -38,13 +52,13 @@ class LVVIC(Camera):
     center_y: int = 1159  # pixels
     center_x: int = 999  # pixels
     pupil_offset_x = 76e-3  # m
-    pupil_offset_y = 0  # m
-    pupil_offset_z = -122e-3  # m
+    pupil_offset_z = 0  # m
+    pupil_offset_y = 122e-3  # m
 
     def __init__(self):
         default_orientation = SpatialOrientation(
-            elevation_m=0,
-            tilt_deg=0,
+            elevation_m=1,
+            tilt_deg=81.8,
             roll_deg=0,
             heading_deg=0,
         )
@@ -75,85 +89,73 @@ class LVVIC(Camera):
         )
 
     def get_flat_image_extent(
-        self, region: DetectorRegion, z: int, **kwargs
+        self, region: DetectorRegion, distance_to_flat: float, **kwargs
     ) -> ExtentPolygon:
+        default_kwargs = {"fc": (0, 0, 0, 0), "ec": "k"}
+        kwargs = {**default_kwargs, **kwargs}
         return ExtentPolygon(
-            np.asarray(self.spaceFromImage(region.corners, Z=z))[:, :2],
+            np.asarray(self.spaceFromImage(region.corners, Y=distance_to_flat))[
+                :, [0, 2]
+            ],
             **kwargs,
         )
 
-    def image_to_space(self, image: GeometricImage, z: int) -> np.ndarray:
-        return np.asarray(self.spaceFromImage(image.pixel_coords, Z=z))
+    def _image_to_cylinder(self, image: GeometricImage, radius: float) -> np.ndarray:
+        origin, direction = self.getRay(image.pixel_coords)
+        origin = np.asarray(origin, dtype=np.float32)
+        direction = np.asarray(direction, dtype=np.float32)
+        return intersect_rays_with_cylinder(origin, direction, radius)
+
+    def _image_to_mesh(self, image: GeometricImage, radius: float) -> np.ndarray:
+        cyl: tri.Trimesh = tri.creation.cylinder(
+            radius=radius, height=radius * 2, sections=48
+        )
+        cyl.apply_translation([0, 0, 0])
+        mesh = cyl.vertices[cyl.faces]
+        return np.asarray(self.spaceFromImage(image.pixel_coords, mesh=mesh))
+
+    def _image_to_plane(
+        self, image: GeometricImage, distance_to_flat: float
+    ) -> np.ndarray:
+        return np.asarray(self.spaceFromImage(image.pixel_coords, Y=distance_to_flat))
+
+    def _image_to_distance(
+        self, image: GeometricImage, distance_to_flat: float
+    ) -> np.ndarray:
+        return np.asarray(self.spaceFromImage(image.pixel_coords, D=distance_to_flat))
+
+    def image_to_space(
+        self, image: GeometricImage, spacing: float, projection_type: ProjectionType
+    ) -> np.ndarray:
+        if projection_type == "cylinder":
+            space_arr = self._image_to_cylinder(image, spacing)
+        if projection_type == "uniform_distance":
+            space_arr = self._image_to_distance(image, spacing)
+        if projection_type == "flat_plane":
+            space_arr = self._image_to_plane(image, spacing)
+
+        return space_arr
+
+    def rotate_to(self, azimuth_degree_postion: float):
+        az_radians = np.pi * azimuth_degree_postion / 180
+        self.pos_y_m = self.pupil_offset_y * np.cos(
+            az_radians + np.tan(self.pupil_offset_x / self.pupil_offset_y)
+        )
+        self.pos_x_m = self.pupil_offset_y * np.sin(
+            az_radians + np.tan(self.pupil_offset_x / self.pupil_offset_y)
+        )
+        self.heading_deg = azimuth_degree_postion
 
 
-if __name__ == "__main__":
-    import matplotlib.pyplot as plt
-    from scipy.spatial import KDTree
-    from skimage.data import coffee
-
-    img = coffee()
-    geoimg = GeometricImage.from_image(img[:, :, 0], 0, 0)
-    region = DetectorRegion(0, geoimg.height, geoimg.width, 0)
-
-    vic = LVVIC()
-
-    f, ax = plt.subplots()
-    ax.set_aspect("equal")
-    z = -8
-    image_distances = np.empty(len(range(40, 41, 1)))
-    image_coords: list[np.ndarray] = []
-    image_vals: list[np.ndarray] = []
-    image_extents: list[ExtentPolygon] = []
-    for n, i in enumerate(range(40, 41, 1)):
-        vic.tilt_deg = i
-        camera_view = vic.image_to_space(geoimg, z)
-        cam_tree = KDTree(camera_view)
-        distances, indices = cam_tree.query(camera_view, k=[2])
-        median_distance = np.median(distances)
-        image_distances[n] = median_distance
-        poly = vic.get_flat_image_extent(VIC_WHOLE_FRAME, z, fc=(0, 0, 0, 0), ec="k")
-        image_coords.append(camera_view[:, :2])
-        image_vals.append(geoimg.values)
-        image_extents.append(poly)
-
-    UNDERSAMPLE_FACTOR = 1
-    grid_spacing = np.median(image_distances) * UNDERSAMPLE_FACTOR
-    image_grid_top = max([i[:, 1].max() for i in image_coords])
-    image_grid_bottom = min([i[:, 1].min() for i in image_coords])
-    image_grid_right = max([i[:, 0].max() for i in image_coords])
-    image_grid_left = min([i[:, 0].min() for i in image_coords])
-    y_coords = np.arange(image_grid_bottom, image_grid_top, grid_spacing)
-    x_coords = np.arange(image_grid_left, image_grid_right, grid_spacing)
-    image_grid_x, image_grid_y = np.meshgrid(x_coords, y_coords)
-    grid_coords = np.column_stack([image_grid_x.ravel(), image_grid_y.ravel()])
-
-    image_coords_flattened = np.concat(image_coords, axis=0)
-    image_values_flattened = np.concat(image_vals)
-
-    # print(grid_coords[0, :])
-    # print(image_coords_flattened[0, :])
-
-    rng = np.random.default_rng()
-    idx = rng.integers(0, image_coords_flattened.shape[0], 2000)
-    idx2 = rng.integers(0, grid_coords.shape[0], 2000)
-    ax.scatter(
-        image_coords_flattened[idx, 0], image_coords_flattened[idx, 1], s=0.1, color="k"
+def plot_vic_position(VIC: LVVIC, ax: Axes | None = None):
+    if ax is None:
+        _f, ax = plt.subplots()
+    ax.scatter(VIC.pos_x_m, VIC.pos_y_m, color="k")
+    ax.quiver(
+        VIC.pos_x_m,
+        VIC.pos_y_m,
+        10 * np.sin(np.pi * VIC.heading_deg / 180),
+        10 * np.cos(np.pi * VIC.heading_deg / 180),
+        color="k",
     )
-    for i in image_extents:
-        ax.add_patch(i)
-        ax.relim()
-        ax.autoscale_view()
-    plt.scatter(grid_coords[idx2, 0], grid_coords[idx2, 1], s=0.1, color="r")
-
-    # print(grid_coords.max(axis=0), grid_coords.min(axis=0))
-    # print(image_coords_flattened.max(axis=0), image_coords_flattened.min(axis=0))
-    # print(image_coords_flattened.shape, image_values_flattened.shape)
-    interp = LinearNDInterpolator(image_coords_flattened, image_values_flattened)
-    # print(interp(grid_coords[0, :]))
-    final_image = interp(grid_coords).reshape(image_grid_x.shape)[::-1, :]
-
-    plt.figure()
-    plt.imshow(final_image, cmap="Greys_r")
-    plt.show()
-
-    # print(extent_m)
+    return ax

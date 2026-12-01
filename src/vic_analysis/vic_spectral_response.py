@@ -2,7 +2,7 @@ from importlib.resources import files
 
 import numpy as np
 
-from vic_analysis.detector_specs import band_names
+from vic_analysis.detector_specs import BAND_NAMES
 from vic_analysis.reflectance_pipeline.spectrum_resampler import (
     SpectralResponseFunction,
 )
@@ -23,7 +23,7 @@ def get_vic_band_responses(
         )
     )
     response_list: list[SpectralResponseFunction] = []
-    for band in band_names:
+    for band in BAND_NAMES:
         wvl, response = get_band_response(excel_data, band)
         spec = SpectralResponseFunction(response, wvl)
         spec.crop_to_wavelengths(wvl_min, wvl_max)

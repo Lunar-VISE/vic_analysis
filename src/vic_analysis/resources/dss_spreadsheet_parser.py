@@ -7,7 +7,7 @@ import pandas as pd
 from scipy.interpolate import PchipInterpolator
 
 # Top-Level Imports
-from vic_analysis.detector_specs import BandName, band_names
+from vic_analysis.detector_specs import BAND_NAMES, BandName
 
 # Relative Imports
 from .dss_spreadsheet_classes import (
@@ -96,7 +96,7 @@ def search_cxr_cal_directory(cxr_dir: str | Path, lamp_state: int):
         if meas.lamp_state != lamp_state:
             continue
 
-        for band in band_names:
+        for band in BAND_NAMES:
             band_rdn_lists[band].append(meas.band_rdn[band])
             band_albedo_lists[band].append(meas.band_albedo[band])
 

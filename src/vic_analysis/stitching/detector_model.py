@@ -4,9 +4,9 @@ from uuid import UUID, uuid4
 import numpy as np
 import numpy.typing as npt
 
-from src.vic_analysis.stitching.spatial_utilities import Bounds
 from vic_analysis.detector_specs import BandName
 from vic_analysis.radiance_pipeline.bias_model import BayerPattern
+from vic_analysis.stitching.spatial_utilities import Bounds
 
 VIC_DETECTOR_HEIGHT: int = 2004  # pixels
 VIC_DETECTOR_WIDTH: int = 2752  # pixels
